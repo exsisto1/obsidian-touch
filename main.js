@@ -40,7 +40,7 @@ class Actions extends Modal {
     })
     button(contentEl, "Trash note…", "trash-2", () => {
       contentEl.replaceChildren()
-      el(contentEl, "p", "", `Trash ${file.path} using your vault’s deletion settings?`)
+      el(contentEl, "p", "", `Delete “${file.basename}”? This may be permanent depending on your deletion settings.`)
       action("Cancel", "x", () => {})
       action("Confirm trash", "trash-2", () => this.app.fileManager.trashFile(file))
     }, true)
@@ -63,36 +63,73 @@ class Home extends ItemView {
     root.replaceChildren()
     root.classList.add("tn-home")
     const top = el(root, "header", "tn-top")
-    this.heading = el(top, "h1", "")
-    button(top, "New note", "square-pen", () => this.plugin.capture(this.folder?.path))
-    this.input = el(root, "input", "tn-search")
+    this.back = button(top, "Back", "chevron-left", () => {
+      if (this.folder?.parent) this.go("Folders", this.folder.parent)
+      else if (this.page !== "Folders") this.go("Folders")
+      else this.go("Notes")
+    })
+    const center = el(top, "div", "tn-center")
+    this.heading = el(center, "h1", "")
+    this.count = el(center, "div", "tn-count")
+    this.more = button(top, "More", "ellipsis", () => this.toggleMenu(this.menu.hidden))
+    this.menu = el(root, "div", "tn-menu")
+    this.toggleMenu(false)
+    root.onkeydown = e => { if (e.key === "Escape") this.toggleMenu(false) }
+    root.onpointerdown = e => {
+      if (!this.menu.contains(e.target) && !this.more.contains(e.target)) this.toggleMenu(false)
+    }
+    this.list = el(root, "div", "tn-list")
+    this.dock = el(root, "footer", "tn-dock")
+    const search = el(this.dock, "label", "tn-field")
+    setIcon(el(search, "span", ""), "search")
+    this.input = el(search, "input", "tn-search")
+    button(this.dock, "New note", "square-pen", () => this.plugin.capture(this.folder?.path))
     this.input.type = "search"
-    this.input.placeholder = "Search notes and folders"
+    this.input.placeholder = "Search"
     this.input.setAttribute("aria-label", "Search notes and folders")
     this.input.oninput = () => { this.limit = 40; this.render() }
-    this.nav = el(root, "nav", "tn-nav")
-    this.list = el(root, "div", "tn-list")
-    for (const [name, icon] of [["Notes","notebook"], ["Search","search"], ["Pinned","pin"], ["Folders","folder"], ["Settings","settings"]]) {
-      button(this.nav, name, icon, () => this.go(name), true)
-    }
     this.go("Folders")
   }
-  async onClose() { this.contentEl.classList.remove("tn-home") }
+  toggleMenu(show) {
+    this.more.setAttribute("aria-expanded", String(show))
+    this.menu.hidden = !show
+    this.menu.replaceChildren()
+    if (!show) return
+    for (const [name, icon] of [["Folders","folder"], ["Notes","notebook"], ["Search","search"], ["Pinned","pin"], ["Settings","settings"]]) {
+      button(this.menu, name, icon, () => this.go(name), true)
+    }
+    const visible = this.plugin.options.controls
+    button(this.menu, visible ? "Hide app controls" : "Show app controls", "panel-top", () => {
+      this.plugin.options.controls = !visible
+      this.toggleMenu(false)
+      this.render()
+      return this.plugin.persist()
+    }, true)
+  }
+  async onClose() {
+    this.contentEl.onkeydown = this.contentEl.onpointerdown = null
+    this.contentEl.classList.remove("tn-home","tn-focus")
+  }
   go(page, folder = null) {
     this.page = page
     this.folder = page === "Folders" ? folder ?? this.app.vault.getRoot() : null
     this.limit = 40
     this.input.value = ""
-    this.input.hidden = page === "Settings"
+    this.dock.hidden = page === "Settings"
     this.list.scrollTop = 0
-    for (const b of this.nav.children) b.setAttribute("aria-pressed", String(b.ariaLabel === page))
+    this.toggleMenu(false)
     this.render()
     if (page === "Search") this.input.focus()
   }
   render() {
     const { page, folder, list, plugin } = this
     const vault = this.app.vault
+    this.contentEl.classList.toggle("tn-focus", !plugin.options.controls)
     this.heading.textContent = folder?.parent ? folder.name : page
+    this.count.textContent = ""
+    this.back.setAttribute("aria-label", folder?.parent ? `Back to ${folder.parent.parent ? folder.parent.name : "Folders"}` :
+      page === "Folders" ? "All notes" : "Back to Folders")
+    setIcon(this.back, folder && !folder.parent ? "notebook" : "chevron-left")
     list.replaceChildren()
     if (page === "Settings") {
       for (const [key, label] of [["startup","Open Folders on mobile startup"], ["toolbar","Show editing shortcuts"]]) {
@@ -111,11 +148,7 @@ class Home extends ItemView {
     const matches = item => (folder ? item.name : item.path).toLowerCase().includes(query)
     let files
     if (folder) {
-      const parent = folder.parent
-      if (parent) {
-        const label = parent.parent ? parent.name : "Folders"
-        button(list, `Back to ${label}`, "chevron-left", () => this.go("Folders", parent), true)
-      }
+
       const children = folder.children.filter(matches)
       const folders = children.filter(item => item.children).sort((a,b) => a.name.localeCompare(b.name))
       if (folders.length) {
@@ -126,7 +159,10 @@ class Home extends ItemView {
         }
       }
       files = children.filter(item => item.extension === "md")
-      if (folders.length && !files.length) return
+      if (folders.length && !files.length) {
+        this.count.textContent = `${folders.length} ${folders.length === 1 ? "Folder" : "Folders"}`
+        return
+      }
     } else {
       files = vault.getMarkdownFiles().filter(matches)
     }
@@ -134,31 +170,59 @@ class Home extends ItemView {
     const home = page === "Notes" && !query
     if (home) files = files.filter(f => !f.path.startsWith("Archive/"))
     files.sort((a,b) => (home && (Number(plugin.pins.has(b.path)) - Number(plugin.pins.has(a.path)))) || b.stat.mtime - a.stat.mtime)
-    const today = new Date()
-    const yesterday = new Date()
-    yesterday.setDate(today.getDate() - 1)
+    this.count.textContent = `${files.length.toLocaleString()} ${files.length === 1 ? "Note" : "Notes"}`
+    const day = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000
+    const today = day(new Date())
     let group, previous
     for (const file of files.slice(0, this.limit)) {
       const date = new Date(file.stat.mtime)
       const pinned = plugin.pins.has(file.path)
-      const title = home && pinned ? "Pinned" : date.toDateString() === today.toDateString() ? "Today" :
-        date.toDateString() === yesterday.toDateString() ? "Yesterday" : "Earlier"
+      const age = today - day(date)
+      const title = home && pinned ? "Pinned" : age <= 0 ? "Today" : age === 1 ? "Yesterday" :
+        age <= 7 ? "Previous 7 Days" : age <= 30 ? "Previous 30 Days" :
+        date.toLocaleDateString([], {month:"long", year:"numeric"})
       if (title !== previous) {
         el(list, "h2", "", title)
         group = el(list, "div", "tn-group")
         previous = title
       }
       const row = el(group, "div", "tn-row")
-      const open = button(row, file.basename, null, () => this.leaf.openFile(file))
+      const open = button(row, file.basename, null, () => plugin.openNote(file))
       open.classList.add("tn-open")
       const time = date.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})
-      const stamp = title === "Today" ? time : date.toLocaleDateString()
-      el(open, "small", "", `${pinned ? "📌 " : ""}${stamp}  ·  ${file.parent.path === "/" ? "Vault root" : file.parent.path}`)
+      const stamp = age <= 0 ? time : age <= 7 ? date.toLocaleDateString([], {weekday:"long"}) :
+        date.toLocaleDateString([], {dateStyle:"short"})
+      const preview = el(open, "small", "", stamp)
+      const location = el(open, "small", "tn-location")
+      setIcon(location, pinned ? "pin" : "folder")
+      location.append(file.parent.path === "/" ? "Notes" : file.parent.name)
+      if (file.stat.size < 1048576) vault.cachedRead(file).then(text => {
+        if (!preview.isConnected) return
+        const lines = text.slice(0,4096).replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,"").split(/\r?\n/)
+        const snippet = lines.map(line => line.replace(/^#+\s+/, "").trim()).find(line => line && line !== file.basename)
+        if (snippet) preview.append("  " + snippet.slice(0,160))
+      }).catch(() => {})
       const actions = () => new Actions(plugin, file).open()
-      button(row, `Actions for ${file.basename}`, "ellipsis", actions)
-      let start
-      row.ontouchstart = e => { start = e.touches[0] }
+      let start, hold, held
+      row.oncontextmenu = e => { e.preventDefault(); if (!hold) actions() }
+      row.ontouchstart = e => {
+        start = e.touches[0]
+        held = false
+        hold = setTimeout(() => {
+          if (!row.isConnected) return
+          held = true
+          actions()
+        }, 550)
+      }
+      row.ontouchmove = e => {
+        const finger = e.touches[0]
+        if (finger && Math.hypot(finger.clientX-start.clientX, finger.clientY-start.clientY) > 10) clearTimeout(hold)
+      }
+      row.ontouchcancel = () => { clearTimeout(hold); hold = null }
       row.ontouchend = e => {
+        clearTimeout(hold)
+        hold = null
+        if (held) { e.preventDefault(); return }
         const end = e.changedTouches[0]
         if (!start || !end || Math.abs(end.clientY - start.clientY) > 32) return
         const dx = end.clientX - start.clientX
@@ -224,6 +288,15 @@ module.exports = class TouchNotes extends Plugin {
     if (existing) return ws.revealLeaf(existing)
     await ws.getLeaf(Boolean(ws.getActiveFile())).setViewState({type: TYPE, active: true})
   }
+  async openNote(file, focus = false) {
+    const ws = this.app.workspace
+    if (!this.noteLeaf || !ws.getLeavesOfType("markdown").includes(this.noteLeaf) || this.noteLeaf.getViewState().pinned) {
+      this.noteLeaf = ws.getLeaf(true)
+    }
+    await this.noteLeaf.openFile(file, {active:true, state:{mode:"source"}})
+    if (focus) this.noteLeaf.view.editor?.focus()
+    this.editorBar()
+  }
   async capture(folder) {
     if (this.creating) return
     this.creating = true
@@ -236,20 +309,19 @@ module.exports = class TouchNotes extends Plugin {
         n++
       } while (vault.getAbstractFileByPath(path))
       const file = await vault.create(path, "")
-      const leaf = workspace.getLeaf(false)
-      await leaf.openFile(file, {state: {mode:"source"}})
-      leaf.view.editor?.focus()
-      this.editorBar()
+      await this.openNote(file, true)
     } catch (e) { new Notice(e.message) }
     finally { this.creating = false }
   }
   editorBar() {
     this.bar?.remove()
     const view = this.app.workspace.getActiveViewOfType(MarkdownView)
-    if (!view || !this.options.toolbar) return
+    if (!view || (!this.options.toolbar && view.leaf !== this.noteLeaf)) return
     const bar = this.bar = el(view.containerEl, "div", "tn-bar")
-    button(bar, "Notes", "notebook", () => this.home())
-    for (const [label, icon, prefix, suffix] of [["Heading","heading","## ",""], ["Bold","bold","**","**"], ["Task","list-checks","- [ ] ",""]]) {
+    bar.classList.toggle("tn-focus", view.leaf === this.noteLeaf && !this.options.controls)
+    button(bar, "Back to notes", "chevron-left", () => this.home())
+    const tools = this.options.toolbar ? [["Heading","heading","## ",""], ["Bold","bold","**","**"], ["Task","list-checks","- [ ] ",""]] : []
+    for (const [label, icon, prefix, suffix] of tools) {
       button(bar, label, icon, () => {
         const editor = view.editor
         if (view.getMode() !== "source") return new Notice("Switch to editing mode first.")
@@ -262,6 +334,7 @@ module.exports = class TouchNotes extends Plugin {
         editor.focus()
       })
     }
-    button(bar, "New note", "square-pen", () => this.capture())
+    button(bar, "Note actions", "ellipsis", () => new Actions(this, view.file).open())
+    button(bar, "New note", "square-pen", () => this.capture(view.file?.parent?.path))
   }
 }

@@ -11,6 +11,9 @@ async function run() {
       h1 {font-family:serif;border-bottom:1px solid}
       .mobile-navbar {position:fixed; bottom:32px; height:52px; left:10%; width:80%; background:#333; border-radius:30px}`})
     await page.evaluate(()=>document.body.appendChild(document.createElement("div")).className="mobile-navbar")
+    await page.evaluate(()=>{
+      document.querySelector(".view-content").outerHTML = '<div class="workspace-leaf mod-active" style="height:100%"><div class="view-header">Notes</div><div class="view-content"></div></div>'
+    })
     await page.addStyleTag({path:"styles.css"})
     await page.addScriptTag({path:"node_modules/lucide/dist/umd/lucide.min.js"})
     await page.evaluate(() => {
@@ -20,6 +23,7 @@ async function run() {
         ItemView:class {constructor(leaf){this.leaf=leaf;this.contentEl=document.querySelector(".view-content")}},
         Platform:{isMobile:true}, normalizePath:p=>p.replace(/^\/+/,""),
         setIcon:(b,name)=>{
+          b.replaceChildren()
           b.appendChild(document.createElement("i")).dataset.lucide=name
           lucide.createIcons({icons:lucide.icons,root:b})
         }
@@ -48,11 +52,15 @@ async function run() {
         files.push(file)
         parent.children.push(file)
       }
-      const leaf = {openFile:async file=>window.opened=file.path}
+      const leaf = {getViewState:()=>({}),openFile:async file=>window.opened=file.path}
       const workspace = {on(){}, onLayoutReady(){},getLeavesOfType:()=>[leaf],getLeaf:()=>leaf,getActiveFile:()=>null,getActiveViewOfType:()=>null}
       plugin.app = {workspace,vault:{on(){},getMarkdownFiles:()=>files,getAbstractFileByPath:p=>files.find(f=>f.path===p),create:async path=>({path})},fileManager:{getNewFileParent:()=>({path:"/"})}}
       plugin.app.vault.getRoot = () => root
-      for (const file of files) Object.assign(file,{extension:"md",name:file.basename+".md"})
+      plugin.app.vault.cachedRead = async file=>`---\ntag: demo\n---\n# ${file.basename}\nReview the next chapter`
+      for (const file of files) {
+        file.stat.size=100
+        Object.assign(file,{extension:"md",name:file.basename+".md"})
+      }
       plugin.loadData = async()=>({pins:["Research links.md"]})
       plugin.saveData = async data=>window.saved=data
       plugin.registerView = (_,fn)=>leaf.view=fn(leaf)
@@ -62,11 +70,12 @@ async function run() {
       await leaf.view.onOpen()
     })
     const click = name=>page.getByRole("button",{name,exact:true}).click({timeout:2000})
-    assert.equal(await page.locator(".tn-nav svg").count(),5)
-    const bounds = selector=>page.locator(selector).boundingBox()
-    const host = await bounds(".mobile-navbar")
-    const nav = await bounds(".tn-nav")
-    assert.ok(nav.y + nav.height <= host.y,"Navigation overlaps Obsidian")
+    const menu = async name=>{await click("More"); await click(name)}
+    assert.equal(await page.locator(".mobile-navbar").isVisible(),false)
+    assert.equal(await page.locator(".view-header").isVisible(),false)
+    assert.match(await page.locator(".tn-open").first().innerText(),/Review the next chapter/)
+    assert.equal(await page.locator(".tn-count").innerText(),"6 Notes")
+    const host = await page.locator(".tn-dock").boundingBox()
     await page.screenshot({path:"/tmp/touch-dark.png"})
     await page.locator(".tn-list").evaluate(list=>list.scrollTop=list.scrollHeight)
     const last = await page.locator(".tn-row").last().boundingBox()
@@ -85,22 +94,26 @@ async function run() {
     assert.equal(await page.evaluate(()=>window.opened),"Study/Math/Proofs/Untitled.md")
     await click("Back to Math")
     assert.equal(await heading(),"Math")
-    await click("Notes")
+    await menu("Notes")
+    await page.screenshot({path:"/tmp/touch-notes.png"})
     assert.equal(await page.locator(".tn-open span").first().innerText(),"Research links")
-    await click("Search")
+    await menu("Search")
     await page.locator("input").fill("algebra")
     assert.equal(await page.locator(".tn-open").count(),1)
     await click("Linear algebra")
     assert.equal(await page.evaluate(()=>window.opened),"Linear algebra.md")
-    await click("Pinned")
+    await menu("Pinned")
     assert.equal(await page.locator(".tn-open").count(),1)
-    await click("Folders")
+    await menu("Folders")
     assert.equal(await heading(),"Folders")
     await click("New note")
     assert.equal(await page.evaluate(()=>window.opened),"Untitled 1.md")
-    await click("Settings")
+    await menu("Settings")
     await page.locator("input[type=checkbox]").first().click()
     assert.equal(await page.evaluate(()=>window.saved.options.startup),false)
+    await menu("Show app controls")
+    assert.equal(await page.locator(".mobile-navbar").isVisible(),true)
+    assert.equal(await page.locator(".view-header").isVisible(),true)
     console.log("Mobile home, search, opening, pins, folders, capture and settings passed (mock vault)")
   } finally {await browser.close()}
 }
