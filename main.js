@@ -64,7 +64,7 @@ class Home extends ItemView {
     root.classList.add("tn-home")
     const top = el(root, "header", "tn-top")
     this.heading = el(top, "h1", "")
-    button(top, "New note", "square-pen", () => this.plugin.capture(this.folder))
+    button(top, "New note", "square-pen", () => this.plugin.capture(this.folder?.path))
     this.input = el(root, "input", "tn-search")
     this.input.type = "search"
     this.input.placeholder = "Search notes and folders"
@@ -75,12 +75,12 @@ class Home extends ItemView {
     for (const [name, icon] of [["Notes","notebook"], ["Search","search"], ["Pinned","pin"], ["Folders","folder"], ["Settings","settings"]]) {
       button(this.nav, name, icon, () => this.go(name), true)
     }
-    this.go("Notes")
+    this.go("Folders")
   }
   async onClose() { this.contentEl.classList.remove("tn-home") }
   go(page, folder = null) {
     this.page = page
-    this.folder = folder
+    this.folder = page === "Folders" ? folder ?? this.app.vault.getRoot() : null
     this.limit = 40
     this.input.value = ""
     this.input.hidden = page === "Settings"
@@ -92,10 +92,10 @@ class Home extends ItemView {
   render() {
     const { page, folder, list, plugin } = this
     const vault = this.app.vault
-    this.heading.textContent = folder ?? page
+    this.heading.textContent = folder?.parent ? folder.name : page
     list.replaceChildren()
     if (page === "Settings") {
-      for (const [key, label] of [["startup","Open Notes on mobile startup"], ["toolbar","Show editing shortcuts"]]) {
+      for (const [key, label] of [["startup","Open Folders on mobile startup"], ["toolbar","Show editing shortcuts"]]) {
         const row = el(list, "label", "tn-setting", label)
         const box = el(row, "input", "")
         box.type = "checkbox"
@@ -108,20 +108,27 @@ class Home extends ItemView {
       return
     }
     const query = this.input.value.trim().toLowerCase()
-    let files = vault.getMarkdownFiles().filter(f => f.path.toLowerCase().includes(query))
-    if (page === "Folders" && folder === null) {
-      const counts = new Map()
-      for (const f of files) counts.set(f.parent.path, (counts.get(f.parent.path) || 0) + 1)
-      const group = el(list, "div", "tn-group")
-      for (const [path, count] of [...counts].sort()) {
-        button(group, `${path === "/" ? "Vault root" : path} · ${count}`, "folder", () => this.go("Folders", path), true)
+    const matches = item => (folder ? item.name : item.path).toLowerCase().includes(query)
+    let files
+    if (folder) {
+      const parent = folder.parent
+      if (parent) {
+        const label = parent.parent ? parent.name : "Folders"
+        button(list, `Back to ${label}`, "chevron-left", () => this.go("Folders", parent), true)
       }
-      if (!counts.size) el(list, "p", "tn-empty", "No matching folders")
-      return
-    }
-    if (folder !== null) {
-      button(list, "All folders", "chevron-left", () => this.go("Folders"), true)
-      files = files.filter(f => f.parent.path === folder)
+      const children = folder.children.filter(matches)
+      const folders = children.filter(item => item.children).sort((a,b) => a.name.localeCompare(b.name))
+      if (folders.length) {
+        const group = el(list, "div", "tn-group tn-folders")
+        for (const child of folders) {
+          const row = button(group, child.name, "folder", () => this.go("Folders", child), true)
+          setIcon(el(row, "div", "tn-chevron"), "chevron-right")
+        }
+      }
+      files = children.filter(item => item.extension === "md")
+      if (folders.length && !files.length) return
+    } else {
+      files = vault.getMarkdownFiles().filter(matches)
     }
     if (page === "Pinned") files = files.filter(f => plugin.pins.has(f.path))
     const home = page === "Notes" && !query

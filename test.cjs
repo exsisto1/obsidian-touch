@@ -27,9 +27,28 @@ async function run() {
       const files = ["Linear algebra","Research links","Weekend plans","Vocabulary","Design references","Untitled"].map((basename,i)=>({
         path:basename+".md",basename,stat:{mtime:Date.now()-i*36000000},parent:{path:"/"}
       }))
+      const root = {path:"/",children:[...files]}
+      const folder = (parent,name) => {
+        const path = parent === root ? name : `${parent.path}/${name}`
+        const child = {name,path,parent,children:[]}
+        parent.children.push(child)
+        return child
+      }
+      const study = folder(root,"Study")
+      const math = folder(study,"Math")
+      folder(math,"Proofs")
+      folder(root,"Inbox")
+      for (const parent of [study,math]) {
+        const basename = parent.name + " index"
+        const file = {parent,basename,path:`${parent.path}/${basename}.md`,stat:{mtime:Date.now()}}
+        files.push(file)
+        parent.children.push(file)
+      }
       const leaf = {openFile:async file=>window.opened=file.path}
       const workspace = {on(){}, onLayoutReady(){},getLeavesOfType:()=>[leaf],getLeaf:()=>leaf,getActiveFile:()=>null,getActiveViewOfType:()=>null}
       plugin.app = {workspace,vault:{on(){},getMarkdownFiles:()=>files,getAbstractFileByPath:p=>files.find(f=>f.path===p),create:async path=>({path})},fileManager:{getNewFileParent:()=>({path:"/"})}}
+      plugin.app.vault.getRoot = () => root
+      for (const file of files) Object.assign(file,{extension:"md",name:file.basename+".md"})
       plugin.loadData = async()=>({pins:["Research links.md"]})
       plugin.saveData = async data=>window.saved=data
       plugin.registerView = (_,fn)=>leaf.view=fn(leaf)
@@ -41,6 +60,20 @@ async function run() {
     const click = name=>page.getByRole("button",{name,exact:true}).click({timeout:2000})
     assert.equal(await page.locator(".tn-nav svg").count(),5)
     await page.screenshot({path:"/tmp/touch-dark.png"})
+    const heading = () => page.locator("h1").innerText()
+    assert.equal(await heading(),"Folders")
+    assert.equal(await page.locator(".tn-open").count(),6)
+    await click("Study")
+    assert.deepEqual(await page.locator(".tn-open span").allInnerTexts(),["Study index"])
+    await click("Math")
+    assert.deepEqual(await page.locator(".tn-open span").allInnerTexts(),["Math index"])
+    await click("Proofs")
+    assert.equal(await page.locator(".tn-open").count(),0)
+    await click("New note")
+    assert.equal(await page.evaluate(()=>window.opened),"Study/Math/Proofs/Untitled.md")
+    await click("Back to Math")
+    assert.equal(await heading(),"Math")
+    await click("Notes")
     assert.equal(await page.locator(".tn-open span").first().innerText(),"Research links")
     await click("Search")
     await page.locator("input").fill("algebra")
@@ -50,7 +83,7 @@ async function run() {
     await click("Pinned")
     assert.equal(await page.locator(".tn-open").count(),1)
     await click("Folders")
-    await click("Vault root · 6")
+    assert.equal(await heading(),"Folders")
     await click("New note")
     assert.equal(await page.evaluate(()=>window.opened),"Untitled 1.md")
     await click("Settings")
