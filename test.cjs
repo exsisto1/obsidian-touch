@@ -19,7 +19,7 @@ async function run() {
     await page.evaluate(() => {
       window.module = {}
       window.require = () => ({
-        Plugin:class {}, Modal:class {}, MarkdownView:class {},
+        Plugin:class {}, Modal:class {constructor(app){this.app=app} open(){window.actions=true}}, MarkdownView:class {},
         ItemView:class {constructor(leaf){this.leaf=leaf;this.contentEl=document.querySelector(".view-content")}},
         Platform:{isMobile:true}, normalizePath:p=>p.replace(/^\/+/,""),
         setIcon:(b,name)=>{
@@ -31,7 +31,17 @@ async function run() {
     })
     await page.addScriptTag({content:fs.readFileSync("main.js","utf8")})
     await page.evaluate(async () => {
-      const plugin = new module.exports()
+      const plugin = window.plugin = new module.exports()
+      window.drawer = 0
+      for (const type of ["touchstart","touchmove","pointerdown","pointermove"])
+        document.body.addEventListener(type,()=>window.drawer++)
+      window.swipe = target=>{
+        const send = (type,x)=>{
+          const touch = new Touch({target,identifier:1,clientX:x,clientY:100})
+          target.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==="touchend"?[]:[touch],changedTouches:[touch]}))
+        }
+        send("touchstart",280); send("touchmove",160); send("touchend",80)
+      }
       const files = ["Linear algebra","Research links","Weekend plans","Vocabulary","Design references","Untitled"].map((basename,i)=>({
         path:basename+".md",basename,stat:{mtime:Date.now()-i*36000000},parent:{path:"/"}
       }))
@@ -84,7 +94,11 @@ async function run() {
     const heading = () => page.locator("h1").innerText()
     assert.equal(await heading(),"Folders")
     assert.equal(await page.locator(".tn-open").count(),6)
-    await click("Study")
+    await page.evaluate(()=>window.drawer=0)
+    await page.locator(".tn-open").first().evaluate(node=>window.swipe(node))
+    assert.equal(await page.evaluate(()=>window.actions),true)
+    assert.equal(await page.evaluate(()=>window.drawer),0)
+    await page.getByRole("button",{name:"Study",exact:true}).tap()
     assert.deepEqual(await page.locator(".tn-open span").allInnerTexts(),["Study index"])
     await click("Math")
     assert.deepEqual(await page.locator(".tn-open span").allInnerTexts(),["Math index"])
@@ -111,7 +125,38 @@ async function run() {
     await menu("Settings")
     await page.locator("input[type=checkbox]").first().click()
     assert.equal(await page.evaluate(()=>window.saved.options.startup),false)
-    await menu("Show app controls")
+    await page.evaluate(()=>{
+      const containerEl=document.querySelector(".workspace-leaf")
+      containerEl.classList.add("workspace-leaf-content")
+      containerEl.style.cssText="height:100%;display:flex;flex-direction:column;--background-primary:black;font-family:system-ui"
+      document.querySelector(".tn-home").style.display="none"
+      const line=document.createElement("div")
+      line.className="view-content"
+      line.style.padding="var(--file-margins)"
+      line.contentEditable="true"
+      line.textContent="Review chapter"
+      containerEl.append(line)
+      const editor={focus(){},getCursor:()=>({line:0,ch:0}),getSelection:()=>"",getLine:()=>line.textContent,
+        replaceRange:(text,from,to=from)=>line.textContent=text+line.textContent.slice(to.ch)}
+      plugin.app.workspace.getActiveViewOfType=()=>({leaf:plugin.noteLeaf,containerEl,editor,getMode:()=>"source",file:{basename:"Study"}})
+      plugin.editorBar()
+      window.drawer=0
+      window.swipe(line)
+    })
+    assert.equal(await page.evaluate(()=>window.drawer),0)
+    await click("Task")
+    await click("Task")
+    assert.equal(await page.locator(".view-content:not(.tn-home)").innerText(),"- [x] Review chapter")
+    await page.screenshot({path:"/tmp/touch-editor.png"})
+    await click("Show app controls")
+    await page.evaluate(()=>{
+      plugin.app.workspace.getActiveViewOfType=()=>null
+      plugin.editorBar()
+      document.querySelector(".tn-home").style.display=""
+      plugin.noteLeaf.view.render()
+      window.swipe(document.querySelector(".tn-list"))
+    })
+    assert.ok(await page.evaluate(()=>window.drawer)>0)
     assert.equal(await page.locator(".mobile-navbar").isVisible(),true)
     assert.equal(await page.locator(".view-header").isVisible(),true)
     console.log("Mobile home, search, opening, pins, folders, capture and settings passed (mock vault)")

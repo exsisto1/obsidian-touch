@@ -93,10 +93,20 @@ body:has(.workspace-leaf.mod-active .tn-focus) :is(.mobile-navbar,.mobile-toolba
 }
 .tn-folders { margin-top: 14px; }
 .tn-folders button span { color: var(--text-normal); margin-left: 6px; }
-.tn-chevron { margin-left: auto; display: flex; color: var(--tn-second); }
+.tn-folder-count { margin-left: auto; color: var(--tn-second); font-size: 15px; }
+.tn-chevron { display: flex; color: var(--tn-second); }
 .tn-chevron svg { width: 17px; height: 17px; }
 .tn-home .tn-folders button.tn-button + button.tn-button { border-top: 1px solid var(--tn-line); }
 .tn-bar {
   flex: none; padding: 4px 8px max(4px,env(safe-area-inset-bottom)); border-top: 1px solid var(--tn-line);
   background: var(--tn-card); justify-content: space-around;
 }
+.tn-bar[hidden] { display: none; }
+.tn-bar.tn-nav { padding: 8px 12px; background: var(--tn-bg); border: none; gap: 4px; }
+.tn-nav strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
+.tn-nav button.tn-button { background: var(--tn-card); border-radius: 50%; }
+.workspace-leaf-content:has(> .tn-nav) > .view-content {
+  flex: 1; min-height: 0; background: var(--tn-bg, var(--background-primary));
+  --font-text-size: 17px; --file-margins: 16px 22px;
+}
+.tn-home.tn-focus, .workspace-leaf-content:has(> .tn-nav) { overscroll-behavior-x: none; }

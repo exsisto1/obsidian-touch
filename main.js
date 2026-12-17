@@ -19,6 +19,18 @@ function button(parent, label, icon, run, caption = false) {
   return b
 }
 
+// Keep native scrolling and selection, and let descendants handle gestures first.
+function isolate(root, focused) {
+  const controller = new AbortController()
+  const stop = event => {
+    if (focused() && (event.type.startsWith("touch") || event.pointerType === "touch"))
+      event.stopPropagation()
+  }
+  for (const type of ["touchstart","touchmove","touchend","touchcancel","pointerdown","pointermove","pointerup","pointercancel"])
+    root.addEventListener(type, stop, {passive:true, signal:controller.signal})
+  return () => controller.abort()
+}
+
 class Actions extends Modal {
   constructor(plugin, file) {
     super(plugin.app)
@@ -62,6 +74,7 @@ class Home extends ItemView {
     const root = this.contentEl
     root.replaceChildren()
     root.classList.add("tn-home")
+    this.release = isolate(root, () => !this.plugin.options.controls)
     const top = el(root, "header", "tn-top")
     this.back = button(top, "Back", "chevron-left", () => {
       if (this.folder?.parent) this.go("Folders", this.folder.parent)
@@ -100,13 +113,12 @@ class Home extends ItemView {
     }
     const visible = this.plugin.options.controls
     button(this.menu, visible ? "Hide app controls" : "Show app controls", "panel-top", () => {
-      this.plugin.options.controls = !visible
       this.toggleMenu(false)
-      this.render()
-      return this.plugin.persist()
+      return this.plugin.toggleControls()
     }, true)
   }
   async onClose() {
+    this.release?.()
     this.contentEl.onkeydown = this.contentEl.onpointerdown = null
     this.contentEl.classList.remove("tn-home","tn-focus")
   }
@@ -155,6 +167,7 @@ class Home extends ItemView {
         const group = el(list, "div", "tn-group tn-folders")
         for (const child of folders) {
           const row = button(group, child.name, "folder", () => this.go("Folders", child), true)
+          el(row, "small", "tn-folder-count", child.children.filter(item => item.extension === "md").length)
           setIcon(el(row, "div", "tn-chevron"), "chevron-right")
         }
       }
@@ -205,7 +218,7 @@ class Home extends ItemView {
       const actions = () => new Actions(plugin, file).open()
       let start, hold, held
       row.oncontextmenu = e => { e.preventDefault(); if (!hold) actions() }
-      row.ontouchstart = e => {
+      row.addEventListener("touchstart", e => {
         start = e.touches[0]
         held = false
         hold = setTimeout(() => {
@@ -213,13 +226,13 @@ class Home extends ItemView {
           held = true
           actions()
         }, 550)
-      }
-      row.ontouchmove = e => {
+      })
+      row.addEventListener("touchmove", e => {
         const finger = e.touches[0]
         if (finger && Math.hypot(finger.clientX-start.clientX, finger.clientY-start.clientY) > 10) clearTimeout(hold)
-      }
-      row.ontouchcancel = () => { clearTimeout(hold); hold = null }
-      row.ontouchend = e => {
+      })
+      row.addEventListener("touchcancel", () => { clearTimeout(hold); hold = null })
+      row.addEventListener("touchend", e => {
         clearTimeout(hold)
         hold = null
         if (held) { e.preventDefault(); return }
@@ -230,7 +243,7 @@ class Home extends ItemView {
         e.preventDefault()
         if (dx > 0) plugin.pin(file)
         else actions()
-      }
+      }, {passive:false})
     }
     if (!files.length) el(list, "p", "tn-empty", query ? "No matching notes" : page === "Pinned" ? "Swipe right on a note to pin it." : "Tap the pencil to create a note.")
     if (files.length > this.limit) button(list, "Show more", null, () => { this.limit += 40; this.render() })
@@ -254,7 +267,7 @@ module.exports = class TouchNotes extends Plugin {
         for (const leaf of workspace.getLeavesOfType(TYPE)) leaf.view.render?.()
       }, 150)
     }
-    this.register(() => { clearTimeout(this.timer); this.bar?.remove() })
+    this.register(() => { clearTimeout(this.timer); this.clearEditor() })
     for (const event of ["create", "modify", "delete", "rename"]) {
       this.registerEvent(vault.on(event, (file, old) => {
         if (event === "delete" || event === "rename") {
@@ -313,14 +326,38 @@ module.exports = class TouchNotes extends Plugin {
     } catch (e) { new Notice(e.message) }
     finally { this.creating = false }
   }
-  editorBar() {
+  toggleControls() {
+    this.options.controls = !this.options.controls
+    for (const leaf of this.app.workspace.getLeavesOfType(TYPE)) leaf.view.render?.()
+    this.editorBar()
+    return this.persist()
+  }
+  clearEditor() {
+    this.release?.()
+    this.topBar?.remove()
     this.bar?.remove()
+  }
+  editorBar() {
+    this.clearEditor()
     const view = this.app.workspace.getActiveViewOfType(MarkdownView)
     if (!view || (!this.options.toolbar && view.leaf !== this.noteLeaf)) return
     const bar = this.bar = el(view.containerEl, "div", "tn-bar")
-    bar.classList.toggle("tn-focus", view.leaf === this.noteLeaf && !this.options.controls)
-    button(bar, "Back to notes", "chevron-left", () => this.home())
+    const focused = view.leaf === this.noteLeaf && !this.options.controls
+    const nav = focused ? this.topBar = el(view.containerEl, "header", "tn-bar tn-nav tn-focus") : bar
+    if (focused) {
+      view.containerEl.prepend(nav)
+      this.release = isolate(view.containerEl, () => true)
+      bar.classList.add("tn-focus")
+      bar.hidden = !this.options.toolbar
+    }
+    button(nav, "Back to notes", "chevron-left", () => this.home())
+    if (focused) {
+      el(nav, "strong", "", view.file?.basename)
+      button(nav, "Show app controls", "panel-top", () => this.toggleControls())
+    }
     const tools = this.options.toolbar ? [["Heading","heading","## ",""], ["Bold","bold","**","**"], ["Task","list-checks","- [ ] ",""]] : []
+    if (focused && this.options.toolbar) tools.push(["Bullet","list","- ",""],["Note link","link","[[","]]"])
+    bar.onmousedown = e => e.preventDefault()
     for (const [label, icon, prefix, suffix] of tools) {
       button(bar, label, icon, () => {
         const editor = view.editor
@@ -330,11 +367,17 @@ module.exports = class TouchNotes extends Plugin {
         if (suffix) {
           editor.replaceSelection(prefix + selection + suffix)
           if (!selection) editor.setCursor({...from, ch:from.ch + prefix.length})
+        } else if (label === "Task") {
+          const line = editor.getLine(from.line)
+          const match = line.match(/^([ \t]*)(?:([-*+] )(?:\[([ xX])\] )?)?/)
+          const [, indent, bullet, checked] = match
+          const replacement = indent + (bullet || "- ") + (checked === " " ? "[x] " : "[ ] ")
+          editor.replaceRange(replacement, {line:from.line,ch:0}, {line:from.line,ch:match[0].length})
         } else editor.replaceRange(prefix, {line:from.line, ch:0})
         editor.focus()
       })
     }
-    button(bar, "Note actions", "ellipsis", () => new Actions(this, view.file).open())
-    button(bar, "New note", "square-pen", () => this.capture(view.file?.parent?.path))
+    button(nav, "Note actions", "ellipsis", () => new Actions(this, view.file).open())
+    button(nav, "New note", "square-pen", () => this.capture(view.file?.parent?.path))
   }
 }
