@@ -7,6 +7,10 @@ async function run() {
   try {
     const page = await browser.newPage({viewport:{width:390,height:760},hasTouch:true})
     await page.setContent(`<style>body{margin:0;height:100vh;color:white;--text-normal:white}button{color:inherit}*{box-sizing:border-box}</style><body class="theme-dark"><div class="view-content"></div></body>`)
+    await page.addStyleTag({content:`body {--navbar-height:52px} button {border-radius:99px}
+      h1 {font-family:serif;border-bottom:1px solid}
+      .mobile-navbar {position:fixed; bottom:32px; height:52px; left:10%; width:80%; background:#333; border-radius:30px}`})
+    await page.evaluate(()=>document.body.appendChild(document.createElement("div")).className="mobile-navbar")
     await page.addStyleTag({path:"styles.css"})
     await page.addScriptTag({path:"node_modules/lucide/dist/umd/lucide.min.js"})
     await page.evaluate(() => {
@@ -59,7 +63,15 @@ async function run() {
     })
     const click = name=>page.getByRole("button",{name,exact:true}).click({timeout:2000})
     assert.equal(await page.locator(".tn-nav svg").count(),5)
+    const bounds = selector=>page.locator(selector).boundingBox()
+    const host = await bounds(".mobile-navbar")
+    const nav = await bounds(".tn-nav")
+    assert.ok(nav.y + nav.height <= host.y,"Navigation overlaps Obsidian")
     await page.screenshot({path:"/tmp/touch-dark.png"})
+    await page.locator(".tn-list").evaluate(list=>list.scrollTop=list.scrollHeight)
+    const last = await page.locator(".tn-row").last().boundingBox()
+    assert.ok(last.y + last.height <= host.y,"Last note is covered")
+    await page.locator(".tn-list").evaluate(list=>list.scrollTop=0)
     const heading = () => page.locator("h1").innerText()
     assert.equal(await heading(),"Folders")
     assert.equal(await page.locator(".tn-open").count(),6)

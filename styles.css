@@ -20,15 +20,25 @@
   display: flex; align-items: center; justify-content: space-between;
 }
 .tn-top { padding: 12px 12px 6px 20px; }
-.tn-home h1, .tn-home h2 { margin: 0; letter-spacing: -.035em; font-weight: 700; }
+.view-content.tn-home :is(h1,h2) {
+  font-family: inherit; border: none; padding: 0; margin: 0;
+  letter-spacing: -.035em; font-weight: 700;
+}
 .tn-home h1 { font-size: 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tn-home h2 { font-size: 21px; margin: 22px 4px 9px; }
+.view-content.tn-home h2 { font-size: 21px; margin: 22px 4px 9px; }
 .tn-home input.tn-search {
   margin: 0 16px; width: calc(100% - 32px); border: none; border-radius: 12px;
   background: #88889326; font-size: 17px; padding: 0 13px; min-height: 44px;
 }
 .tn-home .tn-search[hidden] { display:none; }
-.tn-list { flex: 1; overflow: auto; padding: 0 16px 24px; overscroll-behavior: contain; }
+.tn-home, .tn-bar {
+  --tn-clearance: calc(var(--navbar-height, 52px) + max(34px, env(safe-area-inset-bottom, 0px)) + 12px);
+}
+.tn-list {
+  flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
+  padding: 0 16px var(--tn-clearance); scroll-padding-bottom: var(--tn-clearance);
+}
+.tn-bar { margin-bottom: var(--tn-clearance); }
 .tn-group, .tn-setting { background: var(--tn-card); border-radius: 15px; overflow: hidden; }
 .tn-setting { padding: 16px; margin-top: 12px; }
 .tn-setting input { width: 22px; height: 22px; accent-color: var(--tn-accent); }
@@ -37,7 +47,7 @@
 :is(.tn-home,.tn-actions,.tn-bar) button.tn-button {
   color: var(--tn-accent); min-width: 44px; min-height: 44px; height: auto;
   display: flex; align-items: center; justify-content: center; gap: 6px;
-  border: none; box-shadow: none; background: transparent; padding: 6px;
+  border: none; border-radius: 0; box-shadow: none; background: transparent; padding: 6px;
   font: inherit; cursor:pointer;
 }
 :is(.tn-home,.tn-actions,.tn-bar) button.tn-button:active { background: #88889326; }
@@ -61,6 +71,10 @@
 .tn-nav, .tn-bar {
   flex: none; padding: 4px 8px; border-top: 1px solid var(--tn-line);
   background: var(--tn-card); justify-content: space-around;
+}
+.tn-home .tn-nav {
+  margin-top: 6px; border: none; border-bottom: 1px solid var(--tn-line);
+  background: var(--tn-bg);
 }
 .tn-home .tn-nav button.tn-button { flex-direction: column; gap: 3px; color: var(--tn-second); font-size: 11px; }
 .tn-home .tn-nav button.tn-button[aria-pressed=true] { color: var(--tn-accent); font-weight: 600; }

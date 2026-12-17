@@ -70,8 +70,8 @@ class Home extends ItemView {
     this.input.placeholder = "Search notes and folders"
     this.input.setAttribute("aria-label", "Search notes and folders")
     this.input.oninput = () => { this.limit = 40; this.render() }
-    this.list = el(root, "div", "tn-list")
     this.nav = el(root, "nav", "tn-nav")
+    this.list = el(root, "div", "tn-list")
     for (const [name, icon] of [["Notes","notebook"], ["Search","search"], ["Pinned","pin"], ["Folders","folder"], ["Settings","settings"]]) {
       button(this.nav, name, icon, () => this.go(name), true)
     }
