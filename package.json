@@ -1,0 +1,12 @@
+{
+  "name": "obsidian-touch",
+  "private": true,
+  "scripts": {
+    "test": "node test.cjs"
+  },
+  "devDependencies": {
+    "lucide": "^1.94.0",
+    "obsidian": "1.16.0",
+    "playwright": "^1.56.0"
+  }
+}

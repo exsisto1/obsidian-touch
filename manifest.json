@@ -1,0 +1,9 @@
+{
+  "id": "obsidian-touch",
+  "name": "Touch Notes",
+  "version": "0.1.0",
+  "minAppVersion": "1.8.0",
+  "description": "A mobile home for recent notes, pinned notes, folders and quick capture.",
+  "author": "Touch Notes",
+  "isDesktopOnly": false
+}
