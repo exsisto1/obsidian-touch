@@ -503,6 +503,13 @@ module.exports = class TouchNotes extends Plugin {
         editor.focus()
       })
     }
+    if (focused && this.options.toolbar) {
+      const done = button(bar, "Done editing", "check", () => {
+        view.editor?.blur?.()
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      })
+      done.classList.add("tn-done")
+    }
     button(nav, "Note actions", "ellipsis", () => new Actions(this, view.file).open())
     button(nav, "New note", "square-pen", () => this.capture(view.file?.parent?.path))
   }

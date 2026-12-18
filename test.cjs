@@ -193,7 +193,8 @@ async function run() {
       scroller.innerHTML='<div class="cm-editor"><div class="cm-scroller"></div></div>'
       line.append(scroller)
       containerEl.append(line)
-      const editor={focus(){},getCursor:()=>({line:0,ch:0}),getSelection:()=>"",getLine:()=>line.textContent,
+      window.blurred = 0
+      const editor={focus(){},blur(){window.blurred++},getCursor:()=>({line:0,ch:0}),getSelection:()=>"",getLine:()=>line.textContent,
         replaceRange:(text,from,to=from)=>line.textContent=text+line.textContent.slice(to.ch)}
       plugin.app.workspace.getActiveViewOfType=()=>({leaf:plugin.noteLeaf,containerEl,editor,getMode:()=>"source",file:{basename:"Study"}})
       plugin.editorBar()
@@ -212,6 +213,8 @@ async function run() {
     await click("Task")
     await click("Task")
     assert.equal(await page.locator(".view-content:not(.tn-home)").innerText(),"- [x] Review chapter")
+    await click("Done editing")
+    assert.equal(await page.evaluate(()=>window.blurred),1)
     assert.equal(await page.locator(".mobile-toolbar-spacer").isVisible(),false)
     assert.equal(await page.locator(".mod-root").evaluate(n=>getComputedStyle(n).maskImage),"none")
     await page.evaluate(()=>{

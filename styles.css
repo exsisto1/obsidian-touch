@@ -105,6 +105,10 @@ body.mod-toolbar-open :is(.tn-home, .tn-bar) { --tn-safe-bottom: 0px; }
   background: var(--tn-card); justify-content: space-around;
 }
 .tn-bar[hidden] { display: none; }
+.tn-bar button.tn-done {
+  background: var(--tn-accent); color: var(--tn-bg); border-radius: 50%;
+  min-width: 38px; min-height: 38px; width: 38px; height: 38px;
+}
 .tn-bar.tn-nav { padding: 8px 12px; background: var(--tn-bg); border: none; gap: 4px; }
 /* Clear Obsidian's floating-header spacing when Touch Notes hides .view-header. */
 .is-phone .mod-root .workspace-leaf-content:has(> .tn-home.tn-focus),
