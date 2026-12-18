@@ -16,7 +16,7 @@
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--tn-bg); padding: 0; height: 100%;
 }
-.tn-home .tn-top, .tn-setting, .tn-row, .tn-bar {
+.tn-home .tn-top, .tn-row, .tn-bar {
   display: flex; align-items: center; justify-content: space-between;
 }
 body:has(.workspace-leaf.mod-active .tn-focus) :is(.mobile-navbar,.mobile-toolbar),
@@ -64,9 +64,7 @@ body:has(.workspace-leaf.mod-active .tn-focus) :is(.mobile-navbar,.mobile-toolba
   flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
   padding: 0 16px 12px;
 }
-.tn-group, .tn-setting { background: var(--tn-card); border-radius: 26px; overflow: hidden; }
-.tn-setting { padding: 16px; margin-top: 12px; }
-.tn-setting input { width: 22px; height: 22px; accent-color: var(--tn-accent); }
+.tn-group { background: var(--tn-card); border-radius: 26px; overflow: hidden; }
 .tn-row { margin: 0 16px 0 26px; touch-action: pan-y; -webkit-touch-callout: none; }
 .tn-location { display: flex; align-items: center; gap: 4px; }
 .tn-location svg { width: 15px; height: 15px; }
@@ -103,19 +101,25 @@ body:has(.workspace-leaf.mod-active .tn-focus) :is(.mobile-navbar,.mobile-toolba
 }
 .tn-bar[hidden] { display: none; }
 .tn-bar.tn-nav { padding: 8px 12px; background: var(--tn-bg); border: none; gap: 4px; }
-/* Some iPhone webviews report zero even when the status bar overlays the page. */
-@media (orientation: portrait) {
-  body.is-ios.is-phone .tn-focus { --tn-top-min: 62px; }
+/* Clear Obsidian's floating-header spacing when Touch Notes hides .view-header. */
+.is-phone .mod-root .workspace-leaf-content:has(> .tn-home.tn-focus),
+.is-phone .mod-root .workspace-leaf-content:has(> .tn-nav) {
+  --view-top-spacing: 0px;
+  --view-bottom-spacing: 0px;
+  --view-top-spacing-markdown: 12px;
+  --view-top-fade-mask: none;
 }
 .tn-focus {
-  --tn-inset: max(var(--tn-top-min, 0px), env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --tn-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --tn-inset: var(--tn-safe-top);
+  scroll-margin-top: var(--tn-safe-top);
 }
 .tn-bar.tn-nav, .tn-home.tn-focus .tn-top {
-  padding-top: calc(8px + var(--tn-inset));
+  padding-top: calc(8px + var(--tn-inset, 0px));
 }
 .tn-home.tn-focus .tn-menu {
-  top: calc(56px + var(--tn-inset));
-  max-height: calc(100% - 60px - var(--tn-inset));
+  top: calc(56px + var(--tn-inset, 0px));
+  max-height: calc(100% - 60px - var(--tn-inset, 0px));
 }
 .tn-actions :is(input,select) { width: 100%; min-height: 44px; font-size: 17px; }
 .workspace-leaf-content:has(> .tn-nav) .inline-title { display: none; }

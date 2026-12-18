@@ -1,5 +1,24 @@
-const { Plugin, Platform, ItemView, MarkdownView, Notice, Modal, setIcon, normalizePath } = require("obsidian")
+const { Plugin, PluginSettingTab, Setting, Platform, ItemView, MarkdownView, Notice, Modal, setIcon, normalizePath } = require("obsidian")
 const TYPE = "touch-notes-home"
+
+// Pad only the portion of the top safe area not already cleared by ancestor layout.
+function syncTopInset(node) {
+  if (!node?.isConnected) return
+  if (!node.classList.contains("tn-focus")) {
+    node.style.removeProperty("--tn-inset")
+    return
+  }
+  const rect = node.getBoundingClientRect()
+  if (!rect.width && !rect.height) return
+  let safe = parseFloat(getComputedStyle(node).scrollMarginTop) || 0
+  if (!safe && document.body.classList.contains("is-ios") && document.body.classList.contains("is-phone")) {
+    const h = Math.max(window.screen?.height || 0, window.screen?.width || 0)
+    if (window.innerHeight > window.innerWidth && h >= 812 && window.innerHeight >= h - 20) {
+      safe = h >= 874 ? 62 : h >= 852 ? 59 : 47
+    }
+  }
+  node.style.setProperty("--tn-inset", `${Math.max(0, Math.round(safe - Math.max(0, rect.top)))}px`)
+}
 
 function el(parent, tag, cls, text) {
   const node = document.createElement(tag)
@@ -123,6 +142,25 @@ class Actions extends Modal {
   }
 }
 
+class SettingsTab extends PluginSettingTab {
+  constructor(app, plugin) {
+    super(app, plugin)
+    this.plugin = plugin
+  }
+  display() {
+    const { containerEl, plugin } = this
+    containerEl.empty()
+    for (const [key, name] of [["startup", "Open Folders on mobile startup"], ["toolbar", "Show editing shortcuts"]]) {
+      new Setting(containerEl).setName(name).addToggle(toggle =>
+        toggle.setValue(plugin.options[key]).onChange(value => {
+          plugin.options[key] = value
+          plugin.persist()
+        })
+      )
+    }
+  }
+}
+
 class Home extends ItemView {
   constructor(leaf, plugin) {
     super(leaf)
@@ -177,9 +215,13 @@ class Home extends ItemView {
     this.menu.hidden = !show
     this.menu.replaceChildren()
     if (!show) return
-    for (const [name, icon] of [["Folders","folder"], ["Notes","notebook"], ["Search","search"], ["Pinned","pin"], ["Settings","settings"]]) {
+    for (const [name, icon] of [["Folders","folder"], ["Notes","notebook"], ["Search","search"], ["Pinned","pin"]]) {
       button(this.menu, name, icon, () => this.go(name), true)
     }
+    button(this.menu, "Settings", "settings", () => {
+      this.toggleMenu(false)
+      this.plugin.openSettings()
+    }, true)
     if (this.folder?.parent) {
       for (const [name,icon] of [["Rename folder","pencil"],["Move folder","folder"],["Delete folder","trash-2"]]) {
         button(this.menu,name,icon,()=>this.manageFolder(name),true)
@@ -195,13 +237,13 @@ class Home extends ItemView {
     this.release?.()
     this.contentEl.onkeydown = this.contentEl.onpointerdown = null
     this.contentEl.classList.remove("tn-home","tn-focus")
+    this.contentEl.style.removeProperty("--tn-inset")
   }
   go(page, folder = null) {
     this.page = page
     this.folder = page === "Folders" ? folder ?? this.app.vault.getRoot() : null
     this.limit = 40
     this.input.value = ""
-    this.dock.hidden = page === "Settings"
     this.addFolder.hidden = !this.folder
     this.list.scrollTop = 0
     this.toggleMenu(false)
@@ -212,25 +254,13 @@ class Home extends ItemView {
     const { page, folder, list, plugin } = this
     const vault = this.app.vault
     this.contentEl.classList.toggle("tn-focus", !plugin.options.controls)
+    syncTopInset(this.contentEl)
     this.heading.textContent = folder?.parent ? folder.name : page
     this.count.textContent = ""
     this.back.setAttribute("aria-label", folder?.parent ? `Back to ${folder.parent.parent ? folder.parent.name : "Folders"}` :
       page === "Folders" ? "All notes" : "Back to Folders")
     setIcon(this.back, folder && !folder.parent ? "notebook" : "chevron-left")
     list.replaceChildren()
-    if (page === "Settings") {
-      for (const [key, label] of [["startup","Open Folders on mobile startup"], ["toolbar","Show editing shortcuts"]]) {
-        const row = el(list, "label", "tn-setting", label)
-        const box = el(row, "input", "")
-        box.type = "checkbox"
-        box.checked = plugin.options[key]
-        box.onchange = () => {
-          plugin.options[key] = box.checked
-          plugin.persist()
-        }
-      }
-      return
-    }
     const query = this.input.value.trim().toLowerCase()
     const matches = item => (folder ? item.name : item.path).toLowerCase().includes(query)
     let files
@@ -333,6 +363,7 @@ module.exports = class TouchNotes extends Plugin {
     this.options = { startup: true, toolbar: true, ...data?.options }
     const { workspace, vault } = this.app
     this.registerView(TYPE, leaf => new Home(leaf, this))
+    this.addSettingTab(new SettingsTab(this.app, this))
     this.addRibbonIcon("notebook", "Notes", () => this.home())
     this.addCommand({id:"home", name:"Open Notes", callback: () => this.home()})
     this.addCommand({id:"capture", name:"Quick capture", callback: () => this.capture()})
@@ -342,7 +373,17 @@ module.exports = class TouchNotes extends Plugin {
         for (const leaf of workspace.getLeavesOfType(TYPE)) leaf.view.render?.()
       }, 150)
     }
-    this.register(() => { clearTimeout(this.timer); this.clearEditor() })
+    const sync = () => this.syncInsets()
+    window.addEventListener("resize", sync)
+    window.addEventListener("orientationchange", sync)
+    window.visualViewport?.addEventListener("resize", sync)
+    this.register(() => {
+      clearTimeout(this.timer)
+      window.removeEventListener("resize", sync)
+      window.removeEventListener("orientationchange", sync)
+      window.visualViewport?.removeEventListener("resize", sync)
+      this.clearEditor()
+    })
     for (const event of ["create", "modify", "delete", "rename"]) {
       this.registerEvent(vault.on(event, (file, old) => {
         if (event === "delete" || event === "rename") {
@@ -357,8 +398,9 @@ module.exports = class TouchNotes extends Plugin {
         refresh()
       }))
     }
-    this.registerEvent(workspace.on("active-leaf-change", () => this.editorBar()))
+    this.registerEvent(workspace.on("active-leaf-change", () => { this.editorBar(); this.syncInsets() }))
     this.registerEvent(workspace.on("file-open", () => this.editorBar()))
+    this.registerEvent(workspace.on("resize", sync))
     workspace.onLayoutReady(() => {
       if (this.options.startup) this.home()
       else this.editorBar()
@@ -401,6 +443,14 @@ module.exports = class TouchNotes extends Plugin {
     } catch (e) { new Notice(e.message) }
     finally { this.creating = false }
   }
+  openSettings() {
+    if (this.app.setting?.open) this.app.setting.open()
+    else this.app.commands?.executeCommandById?.("app:open-settings")
+  }
+  syncInsets() {
+    for (const leaf of this.app.workspace.getLeavesOfType(TYPE)) syncTopInset(leaf.view?.contentEl)
+    syncTopInset(this.topBar)
+  }
   toggleControls() {
     this.options.controls = !this.options.controls
     for (const leaf of this.app.workspace.getLeavesOfType(TYPE)) leaf.view.render?.()
@@ -421,6 +471,7 @@ module.exports = class TouchNotes extends Plugin {
     const nav = focused ? this.topBar = el(view.containerEl, "header", "tn-bar tn-nav tn-focus") : bar
     if (focused) {
       view.containerEl.prepend(nav)
+      syncTopInset(nav)
       this.release = isolate(view.containerEl, () => true)
       bar.classList.add("tn-focus")
       bar.hidden = !this.options.toolbar

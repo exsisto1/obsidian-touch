@@ -11,15 +11,27 @@ async function run() {
       h1 {font-family:serif;border-bottom:1px solid}
       .mobile-navbar {position:fixed; bottom:32px; height:52px; left:10%; width:80%; background:#333; border-radius:30px}`})
     await page.evaluate(()=>document.body.appendChild(document.createElement("div")).className="mobile-navbar")
+    await page.addStyleTag({content:`
+      .is-phone.is-floating-nav { --view-header-height: 44px; --view-top-spacing: calc(var(--safe-area-inset-top) + var(--view-header-height) + 8px); --view-top-spacing-markdown: calc(var(--safe-area-inset-top) + var(--view-header-height) + 16px); }
+      .is-phone .mod-root .workspace-leaf-content .view-content { margin-top: var(--view-top-spacing); }
+      .is-phone .mod-root .workspace-leaf-content[data-type=markdown] { --view-top-spacing: 0; }
+      .is-phone .mod-root .workspace-leaf-content .view-content .markdown-source-view > .cm-editor > .cm-scroller { padding-top: var(--view-top-spacing-markdown); }
+    `})
     await page.evaluate(()=>{
-      document.querySelector(".view-content").outerHTML = '<div class="workspace-leaf mod-active" style="height:100%"><div class="view-header">Notes</div><div class="view-content"></div></div>'
+      document.querySelector(".view-content").outerHTML = '<div class="mod-root" style="height:100%"><div class="workspace-leaf mod-active" style="height:100%"><div class="workspace-leaf-content" style="height:100%;display:flex;flex-direction:column"><div class="view-header">Notes</div><div class="view-content"></div></div></div></div>'
     })
     await page.addStyleTag({path:"styles.css"})
     await page.addScriptTag({path:"node_modules/lucide/dist/umd/lucide.min.js"})
     await page.evaluate(() => {
       window.module = {}
       window.require = () => ({
-        Plugin:class {}, Modal:class {
+        Plugin:class {}, PluginSettingTab:class {
+          constructor(app,plugin){this.app=app;this.plugin=plugin;this.containerEl=document.createElement("div");this.containerEl.empty=()=>this.containerEl.replaceChildren()}
+        }, Setting:class {
+          constructor(el){this.el=el}
+          setName(n){this.name=n;return this}
+          addToggle(fn){const t={setValue:v=>{this.value=v;return t},onChange:cb=>{this.cb=cb;return t}};fn(t);(window.settingsToggles??={})[this.name]=this;return this}
+        }, Modal:class {
           constructor(app){this.app=app;this.contentEl=document.createElement("section")}
           setTitle(){}
           open(){window.actions=true;document.body.prepend(this.contentEl);this.onOpen()}
@@ -69,7 +81,8 @@ async function run() {
       }
       const leaf = {getViewState:()=>({}),openFile:async file=>window.opened=file.path}
       const workspace = {on(){}, onLayoutReady(){},getLeavesOfType:()=>[leaf],getLeaf:()=>leaf,getActiveFile:()=>null,getActiveViewOfType:()=>null}
-      plugin.app = {workspace,vault:{on(){},getMarkdownFiles:()=>files,getAbstractFileByPath:p=>files.find(f=>f.path===p),create:async path=>({path})},fileManager:{getNewFileParent:()=>({path:"/"})}}
+      window.openedSettings = 0
+      plugin.app = {workspace,setting:{open:()=>window.openedSettings++},vault:{on(){},getMarkdownFiles:()=>files,getAbstractFileByPath:p=>files.find(f=>f.path===p),create:async path=>({path})},fileManager:{getNewFileParent:()=>({path:"/"})}}
       plugin.app.vault.getRoot = () => root
       plugin.app.vault.createFolder = async path=>folder(math,path.split("/").pop())
       plugin.app.fileManager.renameFile = async (file,path)=>{file.path=path;file.name=path.split("/").pop()}
@@ -81,6 +94,7 @@ async function run() {
       plugin.loadData = async()=>({pins:["Research links.md"]})
       plugin.saveData = async data=>window.saved=data
       plugin.registerView = (_,fn)=>leaf.view=fn(leaf)
+      plugin.addSettingTab = tab=>window.settingTab=tab
       for(const name of ["addCommand","addRibbonIcon","register","registerEvent"]) plugin[name]=()=>{}
       await plugin.onload()
       leaf.view.app=plugin.app
@@ -92,8 +106,21 @@ async function run() {
     assert.equal(await page.locator(".view-header").isVisible(),false)
     assert.match(await page.locator(".tn-open").first().innerText(),/Review the next chapter/)
     assert.equal(await page.locator(".tn-count").innerText(),"6 Notes")
-    await page.evaluate(()=>document.body.classList.add("is-ios","is-phone"))
-    assert.ok((await page.getByLabel("More",{exact:true}).boundingBox()).y >= 64)
+    await page.evaluate(()=>{
+      document.body.classList.add("is-ios","is-phone","is-floating-nav")
+      document.body.style.setProperty("--safe-area-inset-top","62px")
+      window.plugin.app.workspace.getLeavesOfType()[0].view.render()
+    })
+    assert.equal((await page.getByLabel("More",{exact:true}).boundingBox()).y, 70)
+    await page.evaluate(()=>{
+      document.querySelector(".mod-root").style.paddingTop = "59px"
+      window.plugin.app.workspace.getLeavesOfType()[0].view.render()
+    })
+    assert.equal((await page.getByLabel("More",{exact:true}).boundingBox()).y, 70)
+    await page.evaluate(()=>{
+      document.querySelector(".mod-root").style.paddingTop = ""
+      window.plugin.app.workspace.getLeavesOfType()[0].view.render()
+    })
     const host = await page.locator(".tn-dock").boundingBox()
     await page.screenshot({path:"/tmp/touch-dark.png"})
     await page.locator(".tn-list").evaluate(list=>list.scrollTop=list.scrollHeight)
@@ -141,11 +168,16 @@ async function run() {
     await click("New note")
     assert.equal(await page.evaluate(()=>window.opened),"Untitled 1.md")
     await menu("Settings")
-    await page.locator("input[type=checkbox]").first().click()
+    assert.equal(await page.evaluate(()=>window.openedSettings),1)
+    assert.equal(await heading(),"Folders")
+    await page.evaluate(()=>{
+      window.settingTab.display()
+      window.settingsToggles["Open Folders on mobile startup"].cb(false)
+    })
     assert.equal(await page.evaluate(()=>window.saved.options.startup),false)
     await page.evaluate(()=>{
-      const containerEl=document.querySelector(".workspace-leaf")
-      containerEl.classList.add("workspace-leaf-content")
+      const containerEl=document.querySelector(".workspace-leaf-content")
+      containerEl.dataset.type="markdown"
       containerEl.style.cssText="height:100%;display:flex;flex-direction:column;--background-primary:black;font-family:system-ui"
       document.querySelector(".tn-home").style.display="none"
       const line=document.createElement("div")
@@ -153,6 +185,10 @@ async function run() {
       line.style.padding="var(--file-margins)"
       line.contentEditable="true"
       line.textContent="Review chapter"
+      const scroller=document.createElement("div")
+      scroller.className="markdown-source-view"
+      scroller.innerHTML='<div class="cm-editor"><div class="cm-scroller"></div></div>'
+      line.append(scroller)
       containerEl.append(line)
       const editor={focus(){},getCursor:()=>({line:0,ch:0}),getSelection:()=>"",getLine:()=>line.textContent,
         replaceRange:(text,from,to=from)=>line.textContent=text+line.textContent.slice(to.ch)}
@@ -163,9 +199,13 @@ async function run() {
     })
     assert.equal(await page.evaluate(()=>window.drawer),0)
     const back = page.getByLabel("Back to notes")
-    assert.ok((await back.boundingBox()).y >= 64)
-    await page.evaluate(()=>document.body.style.setProperty("--safe-area-inset-top","72px"))
-    assert.ok((await back.boundingBox()).y >= 80)
+    assert.equal((await back.boundingBox()).y, 70)
+    assert.equal(await page.locator(".cm-scroller").evaluate(n=>getComputedStyle(n).paddingTop), "12px")
+    await page.evaluate(()=>{
+      document.body.style.setProperty("--safe-area-inset-top","72px")
+      window.plugin.editorBar()
+    })
+    assert.equal((await back.boundingBox()).y, 80)
     await click("Task")
     await click("Task")
     assert.equal(await page.locator(".view-content:not(.tn-home)").innerText(),"- [x] Review chapter")
