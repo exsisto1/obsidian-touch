@@ -31,6 +31,67 @@ function isolate(root, focused) {
   return () => controller.abort()
 }
 
+function manage(plugin, item, operation, done = () => {}) {
+  const {app} = plugin
+  const modal = new Modal(app)
+  const root = modal.contentEl
+  root.classList.add("tn-actions")
+  const folder = Boolean(item.children)
+  const create = operation === "New folder"
+  const parent = create ? item : item.parent
+  modal.setTitle(operation)
+  const join = (dir,name) => normalizePath(`${dir.path}/${name}`)
+  const finish = async work => {
+    if (modal.busy) return
+    modal.busy = true
+    try {
+      const result = await work()
+      modal.close()
+      done(result)
+    } finally { modal.busy = false }
+  }
+  if (operation.startsWith("Delete")) {
+    el(root,"p","",`Delete “${item.name}”${folder ? " and all its contents" : ""}? This may be permanent.`)
+    button(root,"Confirm delete","trash-2",()=>finish(async()=>{
+      if (!await app.fileManager.trashFile(item)) throw new Error("Could not delete item.")
+      return parent
+    }),true)
+  } else if (operation.startsWith("Move")) {
+    const select = el(root,"select","")
+    select.setAttribute("aria-label","Destination")
+    for (const dir of [app.vault.getRoot(),...app.vault.getAllFolders(false)]) {
+      if (dir === parent || dir === item || dir.path.startsWith(item.path+"/")) continue
+      select.add(new Option(dir.path === "/" ? "Folders" : dir.path,dir.path))
+    }
+    if (!select.length) el(root,"p","","No other folders available.")
+    else button(root,"Move","folder",()=>finish(async()=>{
+      const path = normalizePath(`${select.value}/${item.name}`)
+      if (app.vault.getAbstractFileByPath(path)) throw new Error("Name already in use.")
+      await app.fileManager.renameFile(item,path)
+      return item
+    }),true)
+  } else {
+    const input = el(root,"input","")
+    input.placeholder = folder ? "Folder name" : "Note name"
+    input.value = create ? "" : folder ? item.name : item.basename
+    const save = button(root,create ? "Create" : "Save","check",()=>finish(async()=>{
+      const name = input.value.trim()
+      if (!name || /^[.]|[.]$|[\\/:*?"<>|]/.test(name)) throw new Error("Enter a valid name without path separators.")
+      const path = join(parent,folder ? name : name+".md")
+      if (!create && path === item.path) return item
+      if (app.vault.getAbstractFileByPath(path)) throw new Error("Name already in use.")
+      if (create) return app.vault.createFolder(path)
+      await app.fileManager.renameFile(item,path)
+      plugin.editorBar()
+      return item
+    }),true)
+    input.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) save.click() }
+  }
+  button(root,"Cancel","x",()=>modal.close(),true)
+  modal.open()
+  root.querySelector("input")?.select()
+}
+
 class Actions extends Modal {
   constructor(plugin, file) {
     super(plugin.app)
@@ -45,6 +106,8 @@ class Actions extends Modal {
       this.close()
       return run()
     }, true)
+    action("Rename note","pencil",()=>manage(plugin,file,"Rename note"))
+    action("Move note","folder",()=>manage(plugin,file,"Move note"))
     action(plugin.pins.has(file.path) ? "Unpin" : "Pin", "pin", () => plugin.pin(file))
     if (!file.path.startsWith("Archive/")) action("Move to Archive", "archive", async () => {
       if (!this.app.vault.getFolderByPath("Archive")) await this.app.vault.createFolder("Archive")
@@ -56,6 +119,7 @@ class Actions extends Modal {
       action("Cancel", "x", () => {})
       action("Confirm trash", "trash-2", () => this.app.fileManager.trashFile(file))
     }, true)
+    action("Cancel","x",()=>{})
   }
 }
 
@@ -93,6 +157,7 @@ class Home extends ItemView {
     }
     this.list = el(root, "div", "tn-list")
     this.dock = el(root, "footer", "tn-dock")
+    this.addFolder = button(this.dock,"New folder","folder-plus",()=>this.manageFolder("New folder"))
     const search = el(this.dock, "label", "tn-field")
     setIcon(el(search, "span", ""), "search")
     this.input = el(search, "input", "tn-search")
@@ -103,6 +168,10 @@ class Home extends ItemView {
     this.input.oninput = () => { this.limit = 40; this.render() }
     this.go("Folders")
   }
+  manageFolder(operation) {
+    this.toggleMenu(false)
+    manage(this.plugin,this.folder,operation,dir=>this.go("Folders",dir))
+  }
   toggleMenu(show) {
     this.more.setAttribute("aria-expanded", String(show))
     this.menu.hidden = !show
@@ -110,6 +179,11 @@ class Home extends ItemView {
     if (!show) return
     for (const [name, icon] of [["Folders","folder"], ["Notes","notebook"], ["Search","search"], ["Pinned","pin"], ["Settings","settings"]]) {
       button(this.menu, name, icon, () => this.go(name), true)
+    }
+    if (this.folder?.parent) {
+      for (const [name,icon] of [["Rename folder","pencil"],["Move folder","folder"],["Delete folder","trash-2"]]) {
+        button(this.menu,name,icon,()=>this.manageFolder(name),true)
+      }
     }
     const visible = this.plugin.options.controls
     button(this.menu, visible ? "Hide app controls" : "Show app controls", "panel-top", () => {
@@ -128,6 +202,7 @@ class Home extends ItemView {
     this.limit = 40
     this.input.value = ""
     this.dock.hidden = page === "Settings"
+    this.addFolder.hidden = !this.folder
     this.list.scrollTop = 0
     this.toggleMenu(false)
     this.render()

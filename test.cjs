@@ -19,7 +19,12 @@ async function run() {
     await page.evaluate(() => {
       window.module = {}
       window.require = () => ({
-        Plugin:class {}, Modal:class {constructor(app){this.app=app} open(){window.actions=true}}, MarkdownView:class {},
+        Plugin:class {}, Modal:class {
+          constructor(app){this.app=app;this.contentEl=document.createElement("section")}
+          setTitle(){}
+          open(){window.actions=true;document.body.prepend(this.contentEl);this.onOpen()}
+          close(){this.contentEl.remove()}
+        }, MarkdownView:class {},
         ItemView:class {constructor(leaf){this.leaf=leaf;this.contentEl=document.querySelector(".view-content")}},
         Platform:{isMobile:true}, normalizePath:p=>p.replace(/^\/+/,""),
         setIcon:(b,name)=>{
@@ -66,6 +71,8 @@ async function run() {
       const workspace = {on(){}, onLayoutReady(){},getLeavesOfType:()=>[leaf],getLeaf:()=>leaf,getActiveFile:()=>null,getActiveViewOfType:()=>null}
       plugin.app = {workspace,vault:{on(){},getMarkdownFiles:()=>files,getAbstractFileByPath:p=>files.find(f=>f.path===p),create:async path=>({path})},fileManager:{getNewFileParent:()=>({path:"/"})}}
       plugin.app.vault.getRoot = () => root
+      plugin.app.vault.createFolder = async path=>folder(math,path.split("/").pop())
+      plugin.app.fileManager.renameFile = async (file,path)=>{file.path=path;file.name=path.split("/").pop()}
       plugin.app.vault.cachedRead = async file=>`---\ntag: demo\n---\n# ${file.basename}\nReview the next chapter`
       for (const file of files) {
         file.stat.size=100
@@ -98,6 +105,7 @@ async function run() {
     await page.locator(".tn-open").first().evaluate(node=>window.swipe(node))
     assert.equal(await page.evaluate(()=>window.actions),true)
     assert.equal(await page.evaluate(()=>window.drawer),0)
+    await click("Cancel")
     await page.getByRole("button",{name:"Study",exact:true}).tap()
     assert.deepEqual(await page.locator(".tn-open span").allInnerTexts(),["Study index"])
     await click("Math")
@@ -108,6 +116,14 @@ async function run() {
     assert.equal(await page.evaluate(()=>window.opened),"Study/Math/Proofs/Untitled.md")
     await click("Back to Math")
     assert.equal(await heading(),"Math")
+    await click("New folder")
+    await page.getByPlaceholder("Folder name").fill("Revision")
+    await click("Create")
+    assert.equal(await heading(),"Revision")
+    await menu("Rename folder")
+    await page.getByPlaceholder("Folder name").fill("Practice")
+    await click("Save")
+    assert.equal(await heading(),"Practice")
     await menu("Notes")
     await page.screenshot({path:"/tmp/touch-notes.png"})
     assert.equal(await page.locator(".tn-open span").first().innerText(),"Research links")
@@ -144,6 +160,8 @@ async function run() {
       window.swipe(line)
     })
     assert.equal(await page.evaluate(()=>window.drawer),0)
+    await page.evaluate(()=>document.body.style.setProperty("--safe-area-inset-top","59px"))
+    assert.ok((await page.getByLabel("Back to notes").boundingBox()).y >= 59)
     await click("Task")
     await click("Task")
     assert.equal(await page.locator(".view-content:not(.tn-home)").innerText(),"- [x] Review chapter")

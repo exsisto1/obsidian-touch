@@ -103,6 +103,13 @@ body:has(.workspace-leaf.mod-active .tn-focus) :is(.mobile-navbar,.mobile-toolba
 }
 .tn-bar[hidden] { display: none; }
 .tn-bar.tn-nav { padding: 8px 12px; background: var(--tn-bg); border: none; gap: 4px; }
+.tn-bar.tn-nav, .tn-home.tn-focus .tn-top {
+  padding-top: calc(8px + max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)));
+}
+.tn-home.tn-focus .tn-menu { top: calc(56px + max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px))); }
+.tn-actions :is(input,select) { width: 100%; min-height: 44px; font-size: 17px; }
+.workspace-leaf-content:has(> .tn-nav) .inline-title { display: none; }
+.workspace-leaf-content:has(> .tn-nav) .markdown-source-view .cm-scroller { padding-top: 12px; }
 .tn-nav strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; }
 .tn-nav button.tn-button { background: var(--tn-card); border-radius: 50%; }
 .workspace-leaf-content:has(> .tn-nav) > .view-content {
