@@ -12,11 +12,14 @@ async function run() {
       .mobile-navbar {position:fixed; bottom:32px; height:52px; left:10%; width:80%; background:#333; border-radius:30px}`})
     await page.evaluate(()=>document.body.appendChild(document.createElement("div")).className="mobile-navbar")
     await page.addStyleTag({content:`
-      .is-phone.is-floating-nav { --view-header-height: 44px; --view-top-spacing: calc(var(--safe-area-inset-top) + var(--view-header-height) + 8px); --view-top-spacing-markdown: calc(var(--safe-area-inset-top) + var(--view-header-height) + 16px); }
+      .is-phone.is-floating-nav { --view-header-height: 44px; --view-top-spacing: calc(var(--safe-area-inset-top) + var(--view-header-height) + 8px); --view-top-spacing-markdown: calc(var(--safe-area-inset-top) + var(--view-header-height) + 16px); --view-bottom-fade-mask: linear-gradient(to top, rgba(0,0,0,.5), #000 12px); }
+      .is-phone.is-floating-nav .mod-root { mask-image: var(--view-bottom-fade-mask); }
+      .mobile-toolbar-spacer { height: 52px; }
       .is-phone .mod-root .workspace-leaf-content .view-content { margin-top: var(--view-top-spacing); }
       .is-phone .mod-root .workspace-leaf-content[data-type=markdown] { --view-top-spacing: 0; }
       .is-phone .mod-root .workspace-leaf-content .view-content .markdown-source-view > .cm-editor > .cm-scroller { padding-top: var(--view-top-spacing-markdown); }
     `})
+    await page.evaluate(()=>document.body.appendChild(document.createElement("div")).className="mobile-toolbar-spacer")
     await page.evaluate(()=>{
       document.querySelector(".view-content").outerHTML = '<div class="mod-root" style="height:100%"><div class="workspace-leaf mod-active" style="height:100%"><div class="workspace-leaf-content" style="height:100%;display:flex;flex-direction:column"><div class="view-header">Notes</div><div class="view-content"></div></div></div></div>'
     })
@@ -209,6 +212,15 @@ async function run() {
     await click("Task")
     await click("Task")
     assert.equal(await page.locator(".view-content:not(.tn-home)").innerText(),"- [x] Review chapter")
+    assert.equal(await page.locator(".mobile-toolbar-spacer").isVisible(),false)
+    assert.equal(await page.locator(".mod-root").evaluate(n=>getComputedStyle(n).maskImage),"none")
+    await page.evaluate(()=>{
+      document.body.style.setProperty("--safe-area-inset-bottom","34px")
+      document.body.style.setProperty("--keyboard-height","0px")
+    })
+    assert.equal(await page.locator(".tn-bar:not(.tn-nav)").evaluate(n=>getComputedStyle(n).paddingBottom),"34px")
+    await page.evaluate(()=>document.body.style.setProperty("--keyboard-height","300px"))
+    assert.equal(await page.locator(".tn-bar:not(.tn-nav)").evaluate(n=>getComputedStyle(n).paddingBottom),"4px")
     await page.screenshot({path:"/tmp/touch-editor.png"})
     await click("Show app controls")
     await page.evaluate(()=>{
@@ -220,6 +232,7 @@ async function run() {
     })
     assert.ok(await page.evaluate(()=>window.drawer)>0)
     assert.equal(await page.locator(".mobile-navbar").isVisible(),true)
+    assert.equal(await page.locator(".mobile-toolbar-spacer").isVisible(),true)
     assert.equal(await page.locator(".view-header").isVisible(),true)
     console.log("Mobile home, search, opening, pins, folders, capture and settings passed (mock vault)")
   } finally {await browser.close()}

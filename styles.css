@@ -19,8 +19,9 @@
 .tn-home .tn-top, .tn-row, .tn-bar {
   display: flex; align-items: center; justify-content: space-between;
 }
-body:has(.workspace-leaf.mod-active .tn-focus) :is(.mobile-navbar,.mobile-toolbar),
+body:has(.workspace-leaf.mod-active .tn-focus) :is(.mobile-navbar,.mobile-toolbar,.mobile-toolbar-spacer),
 .workspace-leaf.mod-active:has(.tn-focus) :is(.view-header,.metadata-container) { display: none !important; }
+body.is-phone:has(.workspace-leaf.mod-active .tn-focus) .mod-root { mask-image: none; }
 .view-content.tn-home { position: relative; }
 .tn-top { flex: none; padding: 8px 16px; gap: 8px; }
 .tn-center { min-width: 0; text-align: center; }
@@ -38,8 +39,12 @@ body:has(.workspace-leaf.mod-active .tn-focus) :is(.mobile-navbar,.mobile-toolba
 }
 .view-content.tn-home h1 { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .view-content.tn-home h2 { font-size: 20px; margin: 26px 0 10px; }
+.tn-home, .tn-bar {
+  --tn-safe-bottom: max(0px, calc(max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px)) - var(--keyboard-height, 0px)));
+}
+body.mod-toolbar-open :is(.tn-home, .tn-bar) { --tn-safe-bottom: 0px; }
 .tn-home .tn-dock {
-  flex: none; display: flex; gap: 12px; padding: 8px 24px max(12px, env(safe-area-inset-bottom));
+  flex: none; display: flex; gap: 12px; padding: 8px 24px max(12px, var(--tn-safe-bottom));
 }
 .tn-home [hidden] { display: none !important; }
 .tn-field, .tn-home :is(.tn-top,.tn-dock) button.tn-button {
@@ -96,7 +101,7 @@ body:has(.workspace-leaf.mod-active .tn-focus) :is(.mobile-navbar,.mobile-toolba
 .tn-chevron svg { width: 17px; height: 17px; }
 .tn-home .tn-folders button.tn-button + button.tn-button { border-top: 1px solid var(--tn-line); }
 .tn-bar {
-  flex: none; padding: 4px 8px max(4px,env(safe-area-inset-bottom)); border-top: 1px solid var(--tn-line);
+  flex: none; padding: 4px 8px max(4px, var(--tn-safe-bottom)); border-top: 1px solid var(--tn-line);
   background: var(--tn-card); justify-content: space-around;
 }
 .tn-bar[hidden] { display: none; }
