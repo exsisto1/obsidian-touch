@@ -103,10 +103,20 @@ body:has(.workspace-leaf.mod-active .tn-focus) :is(.mobile-navbar,.mobile-toolba
 }
 .tn-bar[hidden] { display: none; }
 .tn-bar.tn-nav { padding: 8px 12px; background: var(--tn-bg); border: none; gap: 4px; }
-.tn-bar.tn-nav, .tn-home.tn-focus .tn-top {
-  padding-top: calc(8px + max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px)));
+/* Some iPhone webviews report zero even when the status bar overlays the page. */
+@media (orientation: portrait) {
+  body.is-ios.is-phone .tn-focus { --tn-top-min: 62px; }
 }
-.tn-home.tn-focus .tn-menu { top: calc(56px + max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px))); }
+.tn-focus {
+  --tn-inset: max(var(--tn-top-min, 0px), env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+}
+.tn-bar.tn-nav, .tn-home.tn-focus .tn-top {
+  padding-top: calc(8px + var(--tn-inset));
+}
+.tn-home.tn-focus .tn-menu {
+  top: calc(56px + var(--tn-inset));
+  max-height: calc(100% - 60px - var(--tn-inset));
+}
 .tn-actions :is(input,select) { width: 100%; min-height: 44px; font-size: 17px; }
 .workspace-leaf-content:has(> .tn-nav) .inline-title { display: none; }
 .workspace-leaf-content:has(> .tn-nav) .markdown-source-view .cm-scroller { padding-top: 12px; }
